@@ -1,8 +1,7 @@
 import logging
 import typing
 
-
-__all__ = ["Dropped", "ItemGetValueError", "ExceptionFilter"]
+__all__ = ["Dropped", "ExceptionFilter", "ItemGetValueError"]
 
 
 class Dropped(Exception):
@@ -20,7 +19,7 @@ class ExceptionFilter(logging.Filter):
         self,
         exceptions: typing.Sequence[typing.Type[Exception]] = (Dropped,),
         *args,
-        **kwargs
+        **kwargs,
     ):
         super().__init__(*args, **kwargs)
         self.exceptions = exceptions

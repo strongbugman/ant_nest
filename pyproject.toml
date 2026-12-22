@@ -1,49 +1,82 @@
-[tool.poetry]
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
 name = "ant_nest"
-version = "1.0.1"
-description = "A simple and clear Web Crawler framework build on python3.6+"
+version = "1.1.0"
+description = "A simple and clear Web Crawler framework build on python3.10+"
 readme = "README.rst"
-repository = "https://github.com/strongbugman/ant_nest"
-authors = ["strongbugman <strongbugman@gmail.com>"]
-license = "LGPL"
-classifiers=[
+requires-python = ">=3.10"
+license = "LGPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [
+    {name = "strongbugman", email = "strongbugman@gmail.com"}
+]
+classifiers = [
     "Environment :: Console",
-    "Programming Language :: Python :: 3.7",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Internet :: WWW/HTTP",
     "Topic :: Software Development :: Libraries :: Application Frameworks",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-packages = [
-    { include = "ant_nest" },
+dependencies = [
+    "httpx>=0.26.0",
+    "tenacity>=8.2.0",
+    "ujson>=5.7.0",
+    "aiofiles>=23.1.0",
+    "IPython>=8.10.0",
+    "oxalis>=0.6.0",
 ]
-[tool.poetry.scripts]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=8.2",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=5.0.0",
+    "mypy>=1.10",
+    "ruff>=0.5.0",
+    "types-aiofiles>=23.1.0",
+    "types-ujson>=5.7.0",
+    "jpath>=1.6",
+    "beautifulsoup4>=4.12.0",
+    "lxml>=5.3.0",
+]
+
+[project.scripts]
 ant_nest = "ant_nest.cli:main"
 
-[tool.poetry.dependencies]
-python = ">=3.7,<4.0"
-httpx = ">=0.14.0"
-tenacity = ">=4.8.0"
-ujson = ">=1.3.4"
-aiofiles = ">=0.3.1"
-typing_extensions = ">=3.6"
-IPython = ">=7.0"
-oxalis = ">=0.4.0"
+[project.urls]
+Repository = "https://github.com/strongbugman/ant_nest"
 
-[tool.poetry.dev-dependencies]
-pytest = ">=3.3.1"
-pytest-asyncio = ">=0.8.0"
-pytest-cov = ">=2.5.1"
-pytest-mock = ">=2.0.0"
-jpath = ">=1.6"
-beautifulsoup4 = "^4.9.3"
-lxml = "^4.6.2"
-black = "^20.8b1"
-flake8 = "^3.8.4"
-mypy = "^0.790"
-codecov = "^2.1.11"
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ant_nest*"]
 
-[build-system]
-requires = ["poetry-core>=1.0.0"]
-build-backend = "poetry.core.masonry.api"
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "S", "B", "RUF"]
+ignore = [
+    "S101",  # allow assert in tests and validation
+    "S311",  # pseudo-random generator is fine for user agents
+    "E501",  # let ruff format handle line wrapping, ignore lint error for unsafe strings
+    "N818",  # keep existing public Exception class names for API backward-compatibility
+    "UP006", # keep typing.List/Dict, the style used across the codebase
+    "UP007", # keep typing.Optional/Union, the style used across the codebase
+    "UP045", # keep typing.Optional/Union, the style used across the codebase
+    "RUF012", # pipelines are declared as plain class attributes by design
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

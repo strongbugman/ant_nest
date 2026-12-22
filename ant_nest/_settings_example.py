@@ -1,7 +1,7 @@
 """setting module for your project"""
-import os
+
 import logging
-import asyncio
+import os
 
 import httpx
 
@@ -15,10 +15,11 @@ ANT_ENV = os.getenv("ANT_ENV", "development")
 # httpx config, see httpx.Client.__init__ for more detail
 HTTPX_CONFIG = {
     "timeout": 5.0,
+    "follow_redirects": True,
     "max_redirects": 20,
     "limits": httpx.Limits(max_connections=100, max_keepalive_connections=20),
     "trust_env": True,
-    "proxies": None,
+    "proxy": None,
     "auth": None,
     "headers": None,
     "cookies": None,
@@ -38,10 +39,13 @@ HTTP_RETRY_DELAY = 0.1
 
 if ANT_ENV in ("development", "testing"):
     logging.basicConfig(level=logging.DEBUG)
-    asyncio.get_event_loop().set_debug(True)
+    # event loops created after this line will be in debug mode
+    os.environ.setdefault("PYTHONASYNCIODEBUG", "1")
 else:
     logging.basicConfig(level=logging.INFO)
-    logging.getLogger().addFilter(ExceptionFilter())
+    # filters on a logger ignore records from child loggers, so filter by handler
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(ExceptionFilter())
 
 
 # custom setting, eg:

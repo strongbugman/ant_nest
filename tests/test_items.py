@@ -1,17 +1,17 @@
 import re
 
 import httpx
-import pytest
 import jpath
+import pytest
 from lxml import html
 
+from ant_nest.exceptions import Dropped, ExceptionFilter, ItemGetValueError
 from ant_nest.items import (
     Extractor,
-    set_value,
-    get_value,
     NestExtractor,
+    get_value,
+    set_value,
 )
-from ant_nest.exceptions import Dropped, ItemGetValueError, ExceptionFilter
 
 
 def test_set_get_item():

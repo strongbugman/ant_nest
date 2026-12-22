@@ -1,19 +1,20 @@
-import os
-import sys
-import typing
 import abc
 import itertools
 import logging
+import os
+import sys
 import time
+import typing
 
 import httpx
+from httpx import _types
 from oxalis.pool import Pool
 
-from .pipelines import Pipeline
-from .items import Item
-from .exceptions import Dropped
-from .reporter import Reporter
 from . import utils
+from .exceptions import Dropped
+from .items import Item
+from .pipelines import Pipeline
+from .reporter import Reporter
 
 pwd = os.getcwd()
 if os.path.exists(os.path.join(pwd, "settings.py")):
@@ -45,13 +46,16 @@ class Ant(abc.ABC):
         self,
         url: str,
         method: str = "get",
-        data: httpx._models.RequestData = None,
-        files: httpx._models.RequestFiles = None,
+        data: typing.Optional[_types.RequestData] = None,
+        files: typing.Optional[_types.RequestFiles] = None,
         json: typing.Any = None,
-        params: httpx._models.QueryParamTypes = None,
-        headers: httpx._models.HeaderTypes = None,
-        cookies: httpx._models.CookieTypes = None,
-        auth: httpx._auth.Auth = None,
+        params: typing.Optional[_types.QueryParamTypes] = None,
+        headers: typing.Optional[_types.HeaderTypes] = None,
+        cookies: typing.Optional[_types.CookieTypes] = None,
+        # default: use HTTPX_CONFIG["auth"]; None: disable auth for this request
+        auth: typing.Union[
+            _types.AuthTypes, httpx._client.UseClientDefault, None
+        ] = httpx.USE_CLIENT_DEFAULT,
         stream: bool = False,
     ) -> httpx.Response:
         request: httpx.Request = self.client.build_request(
@@ -89,16 +93,27 @@ class Ant(abc.ABC):
             await utils.run_cor_func(pipeline.on_spider_open)
 
     async def close(self):
-        await self.pool.wait_close()
+        error: typing.Optional[Exception] = None
+        try:
+            await self.pool.wait_close()
 
-        for pipeline in itertools.chain(
-            self.item_pipelines, self.response_pipelines, self.request_pipelines
-        ):
-            await utils.run_cor_func(pipeline.on_spider_close)
+            # one broken pipeline must not stop the others from saving their data
+            for pipeline in itertools.chain(
+                self.item_pipelines, self.response_pipelines, self.request_pipelines
+            ):
+                try:
+                    await utils.run_cor_func(pipeline.on_spider_close)
+                except Exception as e:
+                    if error is None:
+                        error = e
+                    else:
+                        self.logger.exception("Close pipeline failed")
+        finally:
+            self.reporter.close()
+            await self.client.aclose()
 
-        await self.client.aclose()
-
-        self.reporter.close()
+        if error is not None:
+            raise error
 
         self.logger.info("Closed")
 
@@ -113,9 +128,7 @@ class Ant(abc.ABC):
         with utils.suppress(self.logger):
             await self.close()
         self.logger.info(
-            "Run {:s} in {:f} seconds".format(
-                self.__class__.__name__, time.time() - self._start_time
-            )
+            f"Run {self.__class__.__name__:s} in {time.time() - self._start_time:f} seconds"
         )
 
     async def _pipe(

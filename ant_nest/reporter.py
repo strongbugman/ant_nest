@@ -1,7 +1,7 @@
+import asyncio
+import logging
 import typing
 from collections import defaultdict
-import logging
-import asyncio
 
 
 class Record:
@@ -39,12 +39,13 @@ class Reporter:
             await asyncio.sleep(self._slot)
             for name, record in self._records.items():
                 count = record.count - record.last_count
-                dropped_count = record.dropped_count - record.last_count
+                dropped_count = record.dropped_count - record.dropped_last_count
                 record.last_count = record.count
                 record.dropped_last_count = record.dropped_count
                 self.logger.info(
                     f"Get {record.count} {name} in total with {count}/{self._slot} rate"
                 )
                 self.logger.info(
-                    f"Drop {record.dropped_count} {name} in total with {dropped_count}/{self._slot} rate"
+                    f"Drop {record.dropped_count} {name} in total "
+                    f"with {dropped_count}/{self._slot} rate"
                 )

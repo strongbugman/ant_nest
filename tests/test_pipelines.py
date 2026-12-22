@@ -1,9 +1,9 @@
-import os
 import io
+import json
 
-import pytest
-import httpx
 import aiofiles
+import httpx
+import pytest
 
 from ant_nest import pipelines as pls
 from ant_nest.exceptions import Dropped
@@ -33,7 +33,17 @@ def test_request_duplicate_filter_pipeline():
     req = httpx.Request("GET", "http://test.com")
     assert pl.process(req) is req
     with pytest.raises(Dropped):
-        pl.process(req)
+        pl.process(httpx.Request("GET", "http://test.com"))
+    # different method or body
+    pl.process(httpx.Request("POST", "http://test.com", content=b"1"))
+    pl.process(httpx.Request("POST", "http://test.com", content=b"2"))
+    with pytest.raises(Dropped):
+        pl.process(httpx.Request("POST", "http://test.com", content=b"2"))
+    # streaming body can`t be compared
+    for _ in range(2):
+        pl.process(
+            httpx.Request("POST", "http://test.com", files={"f": io.BytesIO(b"1")})
+        )
 
 
 def test_item_print_pipeline(item_cls):
@@ -65,13 +75,13 @@ async def test_item_base_file_dump_pipeline():
     async with aiofiles.open("./tests/test.html", "rb") as f:
         await pl.dump("/dev/null", f, buffer_size=4)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="NoneType"):
         await pl.dump("/dev/null", None)
 
 
 @pytest.mark.asyncio
-async def test_item_json_dump_pipeline(item_cls):
-    pl = pls.ItemJsonDumpPipeline(to_dict=lambda x: x.__dict__)
+async def test_item_json_dump_pipeline(item_cls, tmp_path):
+    pl = pls.ItemJsonDumpPipeline(to_dict=lambda x: x.__dict__, file_dir=str(tmp_path))
     item = item_cls()
     item.count = 1
     assert pl.process(item) is item
@@ -79,11 +89,10 @@ async def test_item_json_dump_pipeline(item_cls):
     item.info = "hi"
     pl.process(item)
     await pl.on_spider_close()
-
-    # clean file
-    ci = os.getenv("TEST_HOST", "localhost")
-    if ci == "localhost":
-        os.remove("./Item.json")
+    assert json.loads((tmp_path / "Item.json").read_text()) == [
+        {"count": 1},
+        {"info": "hi"},
+    ]
 
 
 def test_request_user_agent_pipeline():
@@ -109,3 +118,22 @@ def test_request_random_user_agent_pipeline():
     user_agent = pl.create()
     assert "X11" in user_agent
     assert "Firefox" in user_agent
+
+
+@pytest.mark.parametrize(
+    "pipeline_cls,systems",
+    [
+        (pls.RequestRandomComputerUserAgentPipeline, ("X11", "Macintosh", "Windows")),
+        (
+            pls.RequestRandomMobileUserAgentPipeline,
+            ("Android", "iPhone", "iPod", "iPad"),
+        ),
+    ],
+)
+def test_request_random_platform_user_agent_pipeline(pipeline_cls, systems):
+    pl = pipeline_cls()
+    for _ in range(50):
+        req = pl.process(httpx.Request("GET", "https://www.hi.com"))
+        assert req.headers["User-Agent"].startswith(
+            tuple(f"Mozilla/5.0 ({system}" for system in systems)
+        )

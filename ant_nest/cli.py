@@ -1,22 +1,24 @@
 """CLI entry points"""
-import typing
+
 import argparse
+import asyncio
+import fnmatch
+import functools
 import inspect
 import os
-import sys
 import shutil
-import asyncio
-from importlib import import_module
-from pkgutil import iter_modules
 import signal
-import functools
-import fnmatch
-import pkg_resources
+import sys
+import typing
+from importlib import import_module
+from importlib.metadata import version as get_version
+from pkgutil import iter_modules
 
+import httpx
 import IPython
+from IPython.core.async_helpers import get_asyncio_loop
 
 from .ant import Ant, CliAnt
-
 
 __signal_count = 0
 
@@ -41,7 +43,7 @@ def get_ants(paths: typing.List[str]) -> typing.Dict[str, typing.Type[Ant]]:
                 results.update(get_ants(package_path))
     # get and sift ant class obj from modules
     for module in modules:
-        for name, obj in inspect.getmembers(module):
+        for _, obj in inspect.getmembers(module):
             if isinstance(obj, type) and issubclass(obj, Ant) and obj is not Ant:
                 results[module.__name__ + "." + obj.__name__] = obj
     return results
@@ -52,25 +54,36 @@ def shutdown_ant(ants: typing.List[Ant]):
     ant_names = "+".join([ant.name for ant in ants])
 
     if __signal_count == 1:
-        print(
-            "Receive shutdown command twice, ant {:s} shutdown "
-            "immediately".format(ant_names)
-        )
+        print(f"Receive shutdown command twice, ant {ant_names:s} shutdown immediately")
         for ant in ants:
-            ant.pool.fore_close()
+            ant.pool.force_close()
         sys.exit()
     __signal_count += 1
 
-    print("Graceful shutdown {:s}...Try again to force " "shutdown".format(ant_names))
+    print(f"Graceful shutdown {ant_names:s}...Try again to force shutdown")
 
     # close coroutine pool
     for ant in ants:
         ant.pool.running = False
 
 
+async def run_ants(ant_classes: typing.List[typing.Type[Ant]]):
+    # ants must be created inside the running loop
+    ants = [ant_cls() for ant_cls in ant_classes]
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, functools.partial(shutdown_ant, ants))
+    await asyncio.gather(*(ant.main() for ant in ants))
+
+
+async def request_url(url: str) -> typing.Tuple[CliAnt, httpx.Response]:
+    cli_ant = CliAnt()
+    return cli_ant, await cli_ant.request(url)
+
+
 def main(args=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("-a", "--ants", help="ant names, multi name split by space")
+    parser.add_argument("-a", "--ants", help='ant names, multi name split by "+"')
     parser.add_argument("-l", "--list", help="list ants", action="store_true")
     parser.add_argument(
         "-v", "--version", help="get package version", action="store_true"
@@ -80,14 +93,14 @@ def main(args=None):
     args = parser.parse_args(args)
     sys.path.append(os.getcwd())
 
-    version = pkg_resources.get_distribution("ant_nest").version
+    version = get_version("ant_nest")
 
     if args.version:
         print(version)
         exit()
     elif args.url:
-        cli_ant = CliAnt()
-        res = asyncio.get_event_loop().run_until_complete(cli_ant.request(args.url))
+        # share the loop with IPython, "await cli_ant.request()" works in the shell
+        cli_ant, res = get_asyncio_loop().run_until_complete(request_url(args.url))
         objs = {"res": res, "cli_ant": cli_ant}
         IPython.embed(
             header=f"AntNest-{version}\nAvaliable objects:\n"
@@ -100,8 +113,8 @@ def main(args=None):
 
         try:
             os.mkdir(args.project)
-        except FileExistsError:  # pragma: no cover
-            raise Exception(f"The project {args.project} exists!")
+        except FileExistsError as e:  # pragma: no cover
+            raise Exception(f"The project {args.project} exists!") from e
         os.mkdir(os.path.join(args.project, "ants"))
         shutil.copyfile(
             _settings_example.__file__, os.path.join(args.project, "settings.py")
@@ -127,23 +140,16 @@ def main(args=None):
         else:
             print("\n".join(ants.keys()))
     elif args.ants is not None:
-        selected_ants: typing.List[Ant] = []
+        selected_ants: typing.List[typing.Type[Ant]] = []
         for name in args.ants.split("+"):
             temp = fnmatch.filter(ants.keys(), name)
             if len(temp) == 0:
-                print('Can not find ant by the name "{:s}"'.format(name))
+                print(f'Can not find ant by the name "{name:s}"')
                 exit(-1)
             else:
-                selected_ants.extend([ants[k]() for k in temp])
+                selected_ants.extend([ants[k] for k in temp])
 
-        loop = asyncio.get_event_loop()
-        loop.add_signal_handler(
-            signal.SIGINT, functools.partial(shutdown_ant, selected_ants)
-        )
-        loop.add_signal_handler(
-            signal.SIGTERM, functools.partial(shutdown_ant, selected_ants)
-        )
-        loop.run_until_complete(asyncio.gather(*(ant.main() for ant in selected_ants)))
+        asyncio.run(run_ants(selected_ants))
 
 
 if __name__ == "__main__":  # pragma: no cover

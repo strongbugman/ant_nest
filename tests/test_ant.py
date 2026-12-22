@@ -1,15 +1,14 @@
 import asyncio
-import os
 
 import pytest
-import httpx
 
+from ant_nest import ant as ant_module
+from ant_nest.ant import Ant, CliAnt
 from ant_nest.pipelines import Pipeline
-from ant_nest.ant import CliAnt, Ant
 
 
 @pytest.mark.asyncio
-async def test_ant():
+async def test_ant(http_requests):
     class TestPipeline(Pipeline):
         def __init__(self):
             super().__init__()
@@ -27,27 +26,64 @@ async def test_ant():
 
     class TestAnt(Ant):
         item_pipelines = [TestPipeline()]
-        request_retries = 0
+        finished = False
 
         async def run(self):
             await self.request("http://test.com")
             await self.collect(object())
-            assert self.item_pipelines[0].count == 1
-
-        async def requset(self, *args, **kwargs):
-            return httpx.Response(
-                200, request=httpx.Request("Get", "https://test.com"), content=b""
-            )
+            self.finished = True
 
     ant = TestAnt()
     assert ant.name == "TestAnt"
     await ant.main()
+    # exceptions in "run" are suppressed, so check the results outside
+    assert ant.finished
+    assert ant.item_pipelines[0].count == 1
+    assert len(http_requests) == 1
 
     class Test2Ant(TestAnt):
         async def run(self):
             raise Exception("This exception will be suppressed")
 
     await Test2Ant().main()
+
+
+@pytest.mark.asyncio
+async def test_close_with_broken_pipeline():
+    class BrokenPipeline(Pipeline):
+        def on_spider_close(self):
+            raise TypeError("Test error")
+
+    class ClosePipeline(Pipeline):
+        closed = False
+
+        def on_spider_close(self):
+            self.closed = True
+
+    class TestAnt(Ant):
+        item_pipelines = [BrokenPipeline(), BrokenPipeline(), ClosePipeline()]
+
+        async def run(self):
+            pass
+
+    ant = TestAnt()
+    with pytest.raises(TypeError):
+        await ant.close()
+    await asyncio.sleep(0)
+    assert ant.item_pipelines[-1].closed
+    assert ant.client.is_closed
+    assert ant.reporter._log_task.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_auth(http_requests, monkeypatch):
+    monkeypatch.setitem(ant_module.settings.HTTPX_CONFIG, "auth", ("user", "pwd"))
+    ant = CliAnt()
+    await ant.request("http://test.com")
+    assert http_requests[-1].headers["authorization"].startswith("Basic ")
+    await ant.request("http://test.com", auth=None)
+    assert "authorization" not in http_requests[-1].headers
+    await ant.close()
 
 
 @pytest.mark.asyncio
@@ -84,22 +120,26 @@ async def test_pipelines():
 
 
 @pytest.mark.asyncio
-async def test_with_real_send():
-    httpbin_base_url = os.getenv("TEST_HTTPBIN", "http://docker-server:8081/")
+async def test_request(http_requests):
+    base_url = "http://test.com/"
 
     ant = CliAnt()
-    res = await ant.request(httpbin_base_url)
+    res = await ant.request(base_url)
     assert res.status_code == 200
+    # redirect
+    res = await ant.request(base_url + "redirect")
+    assert res.status_code == 200
+    assert res.url.path == "/anything"
     # method
     for method in ["GET", "POST", "DELETE", "PUT", "PATCH", "HEAD"]:
-        res = await ant.request(httpbin_base_url + "anything", method=method)
+        res = await ant.request(base_url + "anything", method=method)
         assert res.status_code == 200
         if method != "HEAD":
             assert res.json()["method"] == method
         else:
             assert res.text == ""
     # with stream
-    res = await ant.request(httpbin_base_url + "anything", stream=True)
+    res = await ant.request(base_url + "anything", stream=True)
     assert res.status_code == 200
     async for _ in res.aiter_bytes():
         pass

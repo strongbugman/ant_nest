@@ -1,16 +1,16 @@
-import typing
 import logging
-from collections import defaultdict
-import ujson
 import os
 import random
 import re
+import typing
+from collections import defaultdict
 
 import aiofiles
-from httpx import Request, Response
+import ujson
+from httpx import URL, Request, RequestNotRead, Response
 
-from .items import Item, set_value, get_value
 from .exceptions import Dropped
+from .items import Item, get_value, set_value
 from .utils import run_cor_func
 
 
@@ -37,22 +37,29 @@ class Pipeline:
 class ResponseFilterErrorPipeline(Pipeline):
     def process(self, obj: Response) -> Response:
         if obj.status_code >= 400:
-            raise Dropped("Response - {:s}".format(str(obj)))
+            raise Dropped(f"Response - {obj!s:s}")
         else:
             return obj
 
 
 # Request pipelines
 class RequestDuplicateFilterPipeline(Pipeline):
+    """Drop requests with the same method, url and body"""
+
     def __init__(self):
-        self.__request_urls = set()
+        self.__requests: typing.Set[typing.Tuple[str, URL, bytes]] = set()
         super().__init__()
 
     def process(self, obj: Request) -> Request:
-        if obj.url in self.__request_urls:
+        try:
+            key = (obj.method, obj.url, obj.content)
+        except RequestNotRead:  # streaming body(eg: files) can`t be compared
+            return obj
+
+        if key in self.__requests:
             raise Dropped("Request duplicate!")
         else:
-            self.__request_urls.add(obj.url)
+            self.__requests.add(key)
             return obj
 
 
@@ -104,7 +111,7 @@ class RequestRandomUserAgentPipeline(Pipeline):
         ),
         "windows_version": ("5_0", "5_1", "5_2", "6_0", "6_1", "10_0"),
         "android_version": ("4_4", "5_0", "5_1", "6_0", "6_1", "7_0", "7_1", "8_0"),
-        "ios_driver": ("iPone", "iPod", "iPad"),
+        "ios_driver": ("iPhone", "iPod", "iPad"),
         "ios_version": ("6_0", "7_0", "8_1", "9_2", "10_3", "10_2_3", "11_3_3"),
         "firefox_version": ("27.3", "28.0", "31.0", "40.1"),
         "webkit_version": ("533.18.1", "533.19.4", "533.20.25", "534.55.3"),
@@ -120,9 +127,9 @@ class RequestRandomUserAgentPipeline(Pipeline):
 
     def __init__(self, system: str = "random", browser: str = "random"):
         if system != "random" and system not in self.SYSTEM_FORMATS.keys():
-            raise ValueError("The system {:s} is not supported!".format(system))
+            raise ValueError(f"The system {system:s} is not supported!")
         if browser != "random" and browser not in self.BROWSER_FORMATS.keys():
-            raise ValueError("The browser {:s} is not supported!".format(browser))
+            raise ValueError(f"The browser {browser:s} is not supported!")
 
         self.system = system
         self.browser = browser
@@ -166,7 +173,7 @@ class RequestRandomUserAgentPipeline(Pipeline):
         return obj
 
 
-class RequestRandomComputerUserAgentPipeline(Pipeline):
+class RequestRandomComputerUserAgentPipeline(RequestRandomUserAgentPipeline):
     SYSTEM_FORMATS = {
         "UnixLike": "X11; {unix-like_os} {cpu_type}",
         "MacOS": "Macintosh; Intel Mac OS X {macos_version}",
@@ -174,7 +181,7 @@ class RequestRandomComputerUserAgentPipeline(Pipeline):
     }
 
 
-class RequestRandomMobileUserAgentPipeline(Pipeline):
+class RequestRandomMobileUserAgentPipeline(RequestRandomUserAgentPipeline):
     SYSTEM_FORMATS = {
         "Android": "Android {android_version}; Linux",
         "iOS": "{ios_driver}; CPU OS {ios_version} like Mac OS X",
@@ -230,9 +237,7 @@ class ItemBaseFileDumpPipeline(Pipeline):
             else:
                 file_mode = "wb"
         else:
-            raise ValueError(
-                "The type {:s} is not supported".format(type(data).__class__.__name__)
-            )
+            raise ValueError(f"The type {type(data).__name__:s} is not supported")
 
         async with aiofiles.open(file_path, file_mode) as file:  # type: ignore
             if chunk is not None:  # in streaming
@@ -254,7 +259,10 @@ class ItemJsonDumpPipeline(ItemBaseFileDumpPipeline):
     """Dump item to json during pipeline closing"""
 
     def __init__(
-        self, *, to_dict: typing.Callable[[Item], typing.Dict], file_dir: str = "."
+        self,
+        *,
+        to_dict: typing.Callable[[typing.Any], typing.Dict],
+        file_dir: str = ".",
     ):
         super().__init__()
         self.file_dir = file_dir

@@ -1,4 +1,5 @@
 """Provide Ant`s Item and Extractor."""
+
 import typing
 from collections.abc import MutableMapping
 
@@ -33,12 +34,12 @@ def get_value(item: Item, key: str) -> typing.Any:
         raise ItemGetValueError from e
 
 
-class Extractor:
+class Extractor(typing.Generic[Item]):
     def __init__(self, item_cls: typing.Type[Item]):
         self.item_cls = item_cls
-        self.extractors: typing.Dict[
-            str, typing.Callable[[typing.Any], typing.Any]
-        ] = dict()
+        self.extractors: typing.Dict[str, typing.Callable[[typing.Any], typing.Any]] = (
+            dict()
+        )
 
     def add_extractor(
         self, key: str, extractor: typing.Callable[[typing.Any], typing.Any]
@@ -53,7 +54,7 @@ class Extractor:
         return item
 
 
-class NestExtractor(Extractor):
+class NestExtractor(Extractor[Item]):
     def __init__(
         self,
         item_class: typing.Type[Item],
@@ -68,8 +69,8 @@ class NestExtractor(Extractor):
 
 
 __all__ = [
-    "Item",
     "Extractor",
+    "Item",
     "NestExtractor",
     "get_value",
     "set_value",
