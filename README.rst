@@ -294,4 +294,5 @@ ScrapingAnt mainly earns its keep when rendering and proxies become a hassle.
 License
 =======
 
-LGPL, see `LICENSE <https://github.com/strongbugman/ant_nest/blob/master/LICENSE>`_.
+GNU Lesser General Public License, version 3 or any later version
+(``LGPL-3.0-or-later``), see `LICENSE <https://github.com/strongbugman/ant_nest/blob/master/LICENSE>`_.
