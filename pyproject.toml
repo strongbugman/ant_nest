@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77.0.3"]
+requires = ["setuptools>=61.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,8 +8,7 @@ version = "1.1.0"
 description = "A simple and clear Web Crawler framework build on python3.10+"
 readme = "README.rst"
 requires-python = ">=3.10"
-license = "LGPL-3.0-only"
-license-files = ["LICENSE"]
+license = {text = "LGPL"}
 authors = [
     {name = "strongbugman", email = "strongbugman@gmail.com"}
 ]

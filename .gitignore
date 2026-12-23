@@ -107,3 +107,6 @@ ENV/
 .pytest_cache/
 .ruff_cache/
 .nox/
+
+# library: do not lock dependencies
+uv.lock
