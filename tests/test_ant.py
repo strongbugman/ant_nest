@@ -76,6 +76,29 @@ async def test_close_with_broken_pipeline():
 
 
 @pytest.mark.asyncio
+async def test_spawn_in_task():
+    class TestAnt(Ant):
+        def __init__(self):
+            super().__init__()
+            self.pages = []
+
+        async def crawl(self, page):
+            await asyncio.sleep(0.01)
+            self.pages.append(page)
+            if page < 3:
+                self.pool.spawn(self.crawl(page + 1))
+
+        async def run(self):
+            self.pool.spawn(self.crawl(1))
+
+    ant = TestAnt()
+    await ant.main()
+    assert ant.pages == [1, 2, 3]
+    # the pool is closed at last
+    assert not ant.pool.running
+
+
+@pytest.mark.asyncio
 async def test_auth(http_requests, monkeypatch):
     monkeypatch.setitem(ant_module.settings.HTTPX_CONFIG, "auth", ("user", "pwd"))
     ant = CliAnt()

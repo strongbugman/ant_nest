@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ant_nest"
-version = "1.1.0"
+version = "1.1.1"
 description = "A simple and clear Web Crawler framework build on python3.10+"
 readme = "README.rst"
 requires-python = ">=3.10"

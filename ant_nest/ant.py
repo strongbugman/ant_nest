@@ -95,6 +95,8 @@ class Ant(abc.ABC):
     async def close(self):
         error: typing.Optional[Exception] = None
         try:
+            # running tasks can still spawn tasks, so close the pool after all are done
+            await self.pool.wait_done()
             await self.pool.wait_close()
 
             # one broken pipeline must not stop the others from saving their data
